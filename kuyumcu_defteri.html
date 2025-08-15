@@ -1,0 +1,172 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kuyumcu Borç Defteri</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+body { font-family: Arial, sans-serif; margin: 20px; }
+input, select, button { margin: 5px; padding: 8px; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+th { background: #eee; }
+</style>
+</head>
+<body>
+
+<h1>Kuyumcu Borç Defteri</h1>
+
+<div>
+    <label>Ad/Soyad: <input type="text" id="name"></label>
+    <label>Tutar: <input type="number" id="amount"></label>
+    <label>Tür: 
+        <select id="type">
+            <option value="Alacak">Alacak</option>
+            <option value="Borç">Borç</option>
+        </select>
+    </label>
+    <label>Not: <input type="text" id="note"></label>
+    <button onclick="addRecord()">Ekle</button>
+</div>
+
+<hr>
+
+<div>
+    <label>İsim Ara: <input type="text" id="searchName" oninput="renderTable()"></label>
+    <label>Not Ara: <input type="text" id="searchNote" oninput="renderTable()"></label>
+    <label>Tutar Ara: <input type="number" id="searchAmount" oninput="renderTable()"></label>
+</div>
+
+<div>
+    <button onclick="downloadJSON()">JSON Yedek İndir</button>
+    <button onclick="downloadCSV()">CSV İndir</button>
+    <button onclick="downloadPDF()">PDF Olarak İndir</button>
+</div>
+
+<h3>Toplam Alacak: <span id="totalAlacak">0</span> | Toplam Borç: <span id="totalBorc">0</span> | Net: <span id="net">0</span></h3>
+
+<table id="recordTable">
+    <thead>
+        <tr>
+            <th>Ad/Soyad</th>
+            <th>Tutar</th>
+            <th>Tür</th>
+            <th>Not</th>
+            <th>Durum</th>
+            <th>İşlem</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+
+<script>
+let records = JSON.parse(localStorage.getItem('kuyumcuDefteri') || '[]');
+
+function saveData(autoDownload=true) {
+    localStorage.setItem('kuyumcuDefteri', JSON.stringify(records));
+    if(autoDownload) downloadJSON();
+    renderTable();
+}
+
+function addRecord() {
+    const name = document.getElementById('name').value;
+    const amount = parseFloat(document.getElementById('amount').value);
+    const type = document.getElementById('type').value;
+    const note = document.getElementById('note').value;
+    if (!name || isNaN(amount)) return alert('Lütfen geçerli bilgi girin');
+    records.push({ name, amount, type, note, status: 'Açık' });
+    document.getElementById('name').value = '';
+    document.getElementById('amount').value = '';
+    document.getElementById('note').value = '';
+    saveData();
+}
+
+function renderTable() {
+    const tbody = document.querySelector('#recordTable tbody');
+    tbody.innerHTML = '';
+    const searchName = document.getElementById('searchName').value.toLowerCase();
+    const searchNote = document.getElementById('searchNote').value.toLowerCase();
+    const searchAmount = document.getElementById('searchAmount').value;
+
+    let totalAlacak = 0;
+    let totalBorc = 0;
+
+    records
+        .filter(r => r.name.toLowerCase().includes(searchName))
+        .filter(r => r.note.toLowerCase().includes(searchNote))
+        .filter(r => searchAmount ? r.amount == searchAmount : true)
+        .forEach((r, index) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${r.name}</td>
+                <td>${r.amount}</td>
+                <td>${r.type}</td>
+                <td>${r.note}</td>
+                <td>${r.status}</td>
+                <td>
+                    <button onclick="markPaid(${index})">Kapalı</button>
+                    <button onclick="deleteRecord(${index})">Sil</button>
+                </td>`;
+            tbody.appendChild(tr);
+            if (r.type === 'Alacak' && r.status === 'Açık') totalAlacak += r.amount;
+            if (r.type === 'Borç' && r.status === 'Açık') totalBorc += r.amount;
+        });
+
+    document.getElementById('totalAlacak').textContent = totalAlacak;
+    document.getElementById('totalBorc').textContent = totalBorc;
+    document.getElementById('net').textContent = totalAlacak - totalBorc;
+}
+
+function deleteRecord(i) {
+    records.splice(i, 1);
+    saveData();
+}
+
+function markPaid(i) {
+    records[i].status = 'Kapalı';
+    saveData();
+}
+
+function downloadJSON() {
+    const blob = new Blob([JSON.stringify(records)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kuyumcu_defteri.json';
+    a.click();
+}
+
+function downloadCSV() {
+    let csv = 'Ad Soyad,Tutar,Tur,Not,Durum\n';
+    records.forEach(r => {
+        csv += `${r.name},${r.amount},${r.type},${r.note},${r.status}\n`;
+    });
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kuyumcu_defteri.csv';
+    a.click();
+}
+
+function downloadPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFontSize(12);
+    let totalAlacak = records.filter(r => r.type === 'Alacak' && r.status === 'Açık').reduce((sum, r) => sum + r.amount, 0);
+    let totalBorc = records.filter(r => r.type === 'Borç' && r.status === 'Açık').reduce((sum, r) => sum + r.amount, 0);
+    let net = totalAlacak - totalBorc;
+    doc.text(`Toplam Alacak: ${totalAlacak} | Toplam Borç: ${totalBorc} | Net: ${net}`, 10, 10);
+    let y = 20;
+    records.forEach(r => {
+        doc.text(`${r.name} - ${r.amount} - ${r.type} - ${r.note} - ${r.status}`, 10, y);
+        y += 8;
+    });
+    doc.save('kuyumcu_defteri.pdf');
+}
+
+renderTable();
+</script>
+
+</body>
+</html>
